@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Voice to Text</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #0a0a0a; color: #e0e0e0;
+    height: 100vh; display: flex; flex-direction: column;
+    overflow: hidden; user-select: none;
+    border-radius: 12px;
+    transition: background 0.4s ease;
+  }
+
+  /* State-based body backgrounds */
+  body.state-recording { background: #1a0808; }
+  body.state-processing { background: #1a1208; }
+  body.state-done { background: #081a0c; }
+
+  /* Tabs */
+  .tabs {
+    display: flex; border-bottom: 1px solid #222; padding: 0 12px;
+    -webkit-app-region: drag;
+  }
+  .tabs button {
+    -webkit-app-region: no-drag;
+    background: none; border: none; color: #666; padding: 12px 16px;
+    font-size: 0.85rem; cursor: pointer; border-bottom: 2px solid transparent;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .tabs button:hover { color: #aaa; }
+  .tabs button.active { color: #e0e0e0; border-bottom-color: #e53935; }
+
+  /* Tab content */
+  .tab-content { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  .tab-content.active { display: flex; }
+
+  /* Record tab */
+  #record-tab {
+    align-items: center; justify-content: center; gap: 20px; padding: 20px;
+  }
+
+  #status { font-size: 0.85rem; color: #666; min-height: 1.4em; transition: color 0.2s; }
+  #status.copied { color: #4caf50; }
+  #status.error { color: #e53935; }
+  #status.processing { color: #ff9800; }
+
+  #record-btn {
+    width: 72px; height: 72px; border-radius: 50%; border: 3px solid #333;
+    background: #1a1a1a; cursor: pointer;
+    transition: border-color 0.2s, transform 0.1s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #record-btn:hover { border-color: #555; transform: scale(1.04); }
+  #record-btn .dot {
+    width: 28px; height: 28px; background: #e53935; border-radius: 50%;
+    transition: border-radius 0.2s, width 0.2s, height 0.2s;
+  }
+  #record-btn.recording { border-color: #e53935; animation: pulse 1.5s ease-in-out infinite; }
+  #record-btn.recording .dot { width: 20px; height: 20px; border-radius: 4px; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(229,57,53,0.3); } 50% { box-shadow: 0 0 0 12px rgba(229,57,53,0); } }
+
+  /* Processing spinner on button */
+  #record-btn.processing { border-color: #ff9800; animation: spin-border 1.2s linear infinite; pointer-events: none; }
+  #record-btn.processing .dot { width: 20px; height: 20px; border-radius: 50%; background: #ff9800; animation: throb 0.8s ease-in-out infinite alternate; }
+  @keyframes spin-border { 0% { box-shadow: 0 0 0 0 rgba(255,152,0,0.4); } 50% { box-shadow: 0 0 0 10px rgba(255,152,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,152,0,0.4); } }
+  @keyframes throb { from { opacity: 0.5; } to { opacity: 1; } }
+
+  /* Done state */
+  #record-btn.done { border-color: #4caf50; }
+  #record-btn.done .dot { background: #4caf50; }
+
+  /* State banner */
+  #state-banner {
+    text-align: center; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em;
+    text-transform: uppercase; padding: 6px; color: #666;
+    transition: color 0.3s, background 0.3s;
+  }
+  body.state-recording #state-banner { color: #e53935; background: rgba(229,57,53,0.08); }
+  body.state-processing #state-banner { color: #ff9800; background: rgba(255,152,0,0.08); }
+  body.state-done #state-banner { color: #4caf50; background: rgba(76,175,80,0.08); }
+
+  /* Waveform bars animation */
+  .waveform { display: none; gap: 3px; align-items: center; justify-content: center; height: 32px; }
+  body.state-recording .waveform { display: flex; }
+  .waveform .bar {
+    width: 3px; background: #e53935; border-radius: 2px;
+    animation: wave 0.6s ease-in-out infinite alternate;
+  }
+  .waveform .bar:nth-child(1) { height: 8px; animation-delay: 0s; }
+  .waveform .bar:nth-child(2) { height: 16px; animation-delay: 0.1s; }
+  .waveform .bar:nth-child(3) { height: 24px; animation-delay: 0.2s; }
+  .waveform .bar:nth-child(4) { height: 16px; animation-delay: 0.3s; }
+  .waveform .bar:nth-child(5) { height: 8px; animation-delay: 0.4s; }
+  @keyframes wave { from { transform: scaleY(0.4); } to { transform: scaleY(1); } }
+
+  #last-result {
+    width: 100%; max-width: 360px; min-height: 60px; max-height: 120px;
+    background: #111; border: 1px solid #222; border-radius: 10px;
+    padding: 12px 16px; font-size: 0.95rem; line-height: 1.5;
+    overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    user-select: text;
+  }
+  #last-result:empty::before { content: '⌘⇧Space to record'; color: #444; }
+  #last-result .raw { color: #555; font-size: 0.8rem; display: block; margin-top: 6px; border-top: 1px solid #1a1a1a; padding-top: 6px; }
+
+  /* History tab */
+  #history-tab { padding: 0; }
+  .history-list {
+    flex: 1; overflow-y: auto; padding: 8px 0;
+  }
+  .history-item {
+    padding: 10px 16px; border-bottom: 1px solid #151515;
+    cursor: pointer; transition: background 0.1s;
+  }
+  .history-item:hover { background: #151515; }
+  .history-item .text {
+    font-size: 0.9rem; line-height: 1.4; color: #ccc;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; user-select: text;
+  }
+  .history-item .meta {
+    font-size: 0.75rem; color: #555; margin-top: 4px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .history-item .copy-hint { opacity: 0; color: #666; transition: opacity 0.15s; }
+  .history-item:hover .copy-hint { opacity: 1; }
+  .history-empty {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    color: #444; font-size: 0.85rem;
+  }
+  .history-footer {
+    padding: 8px 12px; border-top: 1px solid #222; display: flex; justify-content: flex-end;
+  }
+
+  /* Settings tab */
+  #settings-tab { padding: 20px; gap: 12px; overflow-y: auto; }
+  #settings-tab label { display: block; color: #888; font-size: 0.75rem; margin-bottom: 4px; }
+  #settings-tab input[type="password"],
+  #settings-tab input[type="text"] {
+    width: 100%; background: #111; border: 1px solid #222;
+    border-radius: 8px; padding: 8px 12px; color: #e0e0e0;
+    font-size: 0.85rem; font-family: monospace;
+  }
+  #settings-tab input:focus { outline: none; border-color: #444; }
+  .field { margin-bottom: 12px; }
+
+  .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .checkbox-row input[type="checkbox"] { width: auto; accent-color: #e53935; }
+  .checkbox-row label { margin: 0; font-size: 0.85rem; color: #ccc; }
+
+  /* Shared button style */
+  .btn {
+    background: #1a1a1a; color: #ccc; border: 1px solid #333;
+    border-radius: 8px; padding: 6px 14px; font-size: 0.8rem;
+    cursor: pointer; transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: #252525; border-color: #555; }
+  .btn.primary { background: #1a3a5c; border-color: #2a5a8c; color: #8cb4e0; }
+  .btn.primary:hover { background: #224a6c; }
+  .btn.danger { color: #e53935; }
+  .btn.danger:hover { background: #1a1111; border-color: #e53935; }
+
+  .btn-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+  <div class="tabs">
+    <button class="active" data-tab="record-tab">Record</button>
+    <button data-tab="history-tab">History</button>
+    <button data-tab="settings-tab">Settings</button>
+  </div>
+
+  <!-- Record Tab -->
+  <div id="record-tab" class="tab-content active">
+    <div id="state-banner">Ready</div>
+    <div id="last-result"></div>
+    <div class="waveform">
+      <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+    </div>
+    <button id="record-btn"><div class="dot"></div></button>
+    <div id="status">⌘⇧Space or tap to record</div>
+    <div class="btn-row">
+      <button class="btn" id="copy-btn">Copy</button>
+      <button class="btn" id="clear-btn">Clear</button>
+    </div>
+  </div>
+
+  <!-- History Tab -->
+  <div id="history-tab" class="tab-content">
+    <div class="history-list" id="history-list"></div>
+    <div class="history-footer">
+      <button class="btn danger" id="clear-history-btn">Clear All</button>
+    </div>
+  </div>
+
+  <!-- Settings Tab -->
+  <div id="settings-tab" class="tab-content">
+    <div class="field">
+      <label for="openai-key">OpenAI API Key (Whisper STT)</label>
+      <input type="password" id="openai-key" placeholder="sk-...">
+    </div>
+    <div class="field">
+      <label for="anthropic-key">Anthropic API Key (Claude revision)</label>
+      <input type="password" id="anthropic-key" placeholder="sk-ant-...">
+    </div>
+    <div class="field">
+      <label for="shortcut-input">Global Shortcut</label>
+      <input type="text" id="shortcut-input" readonly placeholder="Click and press keys…">
+      <div id="shortcut-hint" style="font-size:0.7rem; color:#555; margin-top:4px;">Click the field, then press your desired key combo</div>
+    </div>
+    <div class="checkbox-row">
+      <input type="checkbox" id="auto-revise" checked>
+      <label for="auto-revise">Revise text with Claude</label>
+    </div>
+    <div class="btn-row">
+      <button class="btn primary" id="settings-save">Save</button>
+    </div>
+    <div class="btn-row" style="margin-top: 24px; border-top: 1px solid #222; padding-top: 16px;">
+      <button class="btn danger" id="quit-btn">Quit App</button>
+    </div>
+  </div>
+
+<script type="module">
+  // --- Tabs ---
+  document.querySelectorAll('.tabs button').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(tab.dataset.tab).classList.add('active');
+      if (tab.dataset.tab === 'history-tab') renderHistory();
+    });
+  });
+
+  // --- DOM ---
+  const btn = document.getElementById('record-btn');
+  const statusEl = document.getElementById('status');
+  const resultBox = document.getElementById('last-result');
+  const copyBtn = document.getElementById('copy-btn');
+  const clearBtn = document.getElementById('clear-btn');
+  const historyList = document.getElementById('history-list');
+
+  // --- State ---
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let recording = false;
+  let lastRevised = '';
+  const banner = document.getElementById('state-banner');
+
+  function setState(state) {
+    document.body.className = '';
+    btn.className = '';
+    window.electronAPI.setTrayState(state);
+    if (state === 'recording') {
+      document.body.classList.add('state-recording');
+      btn.classList.add('recording');
+      banner.textContent = 'Recording';
+    } else if (state === 'processing') {
+      document.body.classList.add('state-processing');
+      btn.classList.add('processing');
+      banner.textContent = 'Processing';
+    } else if (state === 'done') {
+      document.body.classList.add('state-done');
+      btn.classList.add('done');
+      banner.textContent = 'Done';
+      setTimeout(() => setState('ready'), 2500);
+    } else {
+      banner.textContent = 'Ready';
+    }
+  }
+
+  // --- Audio Recording ---
+  async function startRecording() {
+    if (recording) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+      mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+      mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
+      mediaRecorder.start(100);
+      recording = true;
+      setState('recording');
+      statusEl.textContent = 'Listening…';
+      statusEl.className = '';
+    } catch (err) {
+      statusEl.textContent = 'Mic access denied';
+      statusEl.className = 'error';
+    }
+  }
+
+  async function stopRecording() {
+    if (!recording || !mediaRecorder) return;
+    recording = false;
+
+    await new Promise((resolve) => {
+      mediaRecorder.onstop = resolve;
+      mediaRecorder.stop();
+    });
+
+    mediaRecorder.stream.getTracks().forEach((t) => t.stop());
+
+    const blob = new Blob(audioChunks, { type: 'audio/webm' });
+    const buffer = await blob.arrayBuffer();
+
+    if (buffer.byteLength < 1000) {
+      setState('ready');
+      statusEl.textContent = 'Too short — try again';
+      statusEl.className = 'error';
+      return;
+    }
+
+    await processAudio(buffer);
+  }
+
+  async function processAudio(buffer) {
+    setState('processing');
+    statusEl.textContent = 'Transcribing…';
+    statusEl.className = 'processing';
+
+    try {
+      const rawText = await window.electronAPI.transcribeAudio(buffer);
+      if (!rawText || !rawText.trim()) {
+        setState('ready');
+        statusEl.textContent = 'No speech detected';
+        statusEl.className = 'error';
+        return;
+      }
+
+      const config = await window.electronAPI.getConfig();
+      let finalText = rawText;
+
+      if (config.autoRevise !== false) {
+        statusEl.textContent = 'Revising…';
+        finalText = await window.electronAPI.reviseText(rawText);
+      }
+
+      lastRevised = finalText;
+      resultBox.innerHTML = esc(finalText);
+      if (rawText.trim() !== finalText.trim()) {
+        resultBox.innerHTML += `<span class="raw">Raw: ${esc(rawText)}</span>`;
+      }
+
+      // Save to history
+      await window.electronAPI.addHistory({ revised: finalText, raw: rawText });
+
+      setState('done');
+
+      await window.electronAPI.pasteText(finalText);
+      statusEl.textContent = 'Copied — ⌘V to paste';
+      statusEl.className = 'copied';
+    } catch (err) {
+      setState('ready');
+      statusEl.textContent = `Error: ${err.message || err}`;
+      statusEl.className = 'error';
+    }
+  }
+
+  function esc(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // --- Button handlers ---
+  btn.addEventListener('click', () => recording ? stopRecording() : startRecording());
+
+  copyBtn.addEventListener('click', async () => {
+    const text = lastRevised || resultBox.textContent.trim();
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    statusEl.textContent = 'Copied!';
+    statusEl.className = 'copied';
+    setTimeout(() => { statusEl.textContent = '⌘⇧Space or tap to record'; statusEl.className = ''; }, 1200);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    lastRevised = '';
+    resultBox.innerHTML = '';
+    statusEl.textContent = 'Cleared';
+    setTimeout(() => { statusEl.textContent = '⌘⇧Space or tap to record'; statusEl.className = ''; }, 800);
+  });
+
+  // --- Global shortcut ---
+  window.electronAPI.onStartRecording(() => startRecording());
+  window.electronAPI.onStopRecording(() => stopRecording());
+
+  // --- History ---
+  function timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    return new Date(ts).toLocaleDateString();
+  }
+
+  async function renderHistory() {
+    const history = await window.electronAPI.getHistory();
+    if (!history.length) {
+      historyList.innerHTML = '<div class="history-empty">No recordings yet</div>';
+      return;
+    }
+    historyList.innerHTML = history.map((item) => `
+      <div class="history-item" data-text="${esc(item.revised)}">
+        <div class="text">${esc(item.revised)}</div>
+        <div class="meta">
+          <span>${timeAgo(item.timestamp)}</span>
+          <span class="copy-hint">Click to copy</span>
+        </div>
+      </div>
+    `).join('');
+
+    historyList.querySelectorAll('.history-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        window.electronAPI.copyHistoryItem(el.dataset.text);
+        el.querySelector('.copy-hint').textContent = 'Copied!';
+        setTimeout(() => { el.querySelector('.copy-hint').textContent = 'Click to copy'; }, 1000);
+      });
+    });
+  }
+
+  document.getElementById('clear-history-btn').addEventListener('click', async () => {
+    await window.electronAPI.clearHistory();
+    renderHistory();
+  });
+
+  document.getElementById('quit-btn').addEventListener('click', () => window.electronAPI.quitApp());
+
+  // --- Settings ---
+  async function loadSettings() {
+    const config = await window.electronAPI.getConfig();
+    document.getElementById('openai-key').value = config.OPENAI_API_KEY || '';
+    document.getElementById('anthropic-key').value = config.ANTHROPIC_API_KEY || '';
+    document.getElementById('auto-revise').checked = config.autoRevise !== false;
+    const shortcut = await window.electronAPI.getShortcut();
+    shortcutInput.value = displayShortcut(shortcut);
+    pendingShortcut = null;
+  }
+
+  window.electronAPI.onOpenSettings(() => {
+    document.querySelectorAll('.tabs button').forEach((t) => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
+    document.querySelector('[data-tab="settings-tab"]').classList.add('active');
+    document.getElementById('settings-tab').classList.add('active');
+  });
+
+  document.getElementById('settings-save').addEventListener('click', async () => {
+    if (pendingShortcut) {
+      const success = await window.electronAPI.updateShortcut(pendingShortcut);
+      if (!success) {
+        shortcutHint.textContent = 'Invalid shortcut — try another combo';
+        shortcutHint.style.color = '#e53935';
+        return;
+      }
+      pendingShortcut = null;
+      shortcutHint.style.color = '#555';
+    }
+    const config = {
+      OPENAI_API_KEY: document.getElementById('openai-key').value.trim(),
+      ANTHROPIC_API_KEY: document.getElementById('anthropic-key').value.trim(),
+      autoRevise: document.getElementById('auto-revise').checked,
+    };
+    await window.electronAPI.saveConfig(config);
+    statusEl.textContent = 'Settings saved';
+    statusEl.className = 'copied';
+    // Switch to record tab
+    document.querySelectorAll('.tabs button').forEach((t) => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
+    document.querySelector('[data-tab="record-tab"]').classList.add('active');
+    document.getElementById('record-tab').classList.add('active');
+    setTimeout(() => { statusEl.textContent = '⌘⇧Space or tap to record'; statusEl.className = ''; }, 1200);
+  });
+
+  // --- Shortcut recorder ---
+  const shortcutInput = document.getElementById('shortcut-input');
+  const shortcutHint = document.getElementById('shortcut-hint');
+  let pendingShortcut = null;
+
+  function keyToElectron(e) {
+    const parts = [];
+    if (e.metaKey) parts.push('Command');
+    if (e.ctrlKey) parts.push('Control');
+    if (e.altKey) parts.push('Alt');
+    if (e.shiftKey) parts.push('Shift');
+
+    const key = e.key;
+    if (!['Meta', 'Control', 'Alt', 'Shift'].includes(key)) {
+      if (key === ' ') parts.push('Space');
+      else if (key.length === 1) parts.push(key.toUpperCase());
+      else parts.push(key);
+    }
+
+    return parts.length > 1 ? parts.join('+') : null;
+  }
+
+  function displayShortcut(electronStr) {
+    if (!electronStr) return '';
+    return electronStr
+      .replace('CommandOrControl', '⌘/Ctrl')
+      .replace('Command', '⌘')
+      .replace('Control', 'Ctrl')
+      .replace('Alt', '⌥')
+      .replace('Shift', '⇧')
+      .replace('Space', 'Space')
+      .replace(/\+/g, ' ');
+  }
+
+  shortcutInput.addEventListener('focus', () => {
+    shortcutInput.value = 'Press keys…';
+    shortcutHint.textContent = 'Use a combo like ⌘⇧Space. Press Esc to cancel.';
+  });
+
+  shortcutInput.addEventListener('keydown', (e) => {
+    e.preventDefault();
+    if (e.key === 'Escape') {
+      shortcutInput.blur();
+      loadSettings();
+      return;
+    }
+    const combo = keyToElectron(e);
+    if (combo) {
+      pendingShortcut = combo;
+      shortcutInput.value = displayShortcut(combo);
+      shortcutHint.textContent = 'Will be saved when you click Save';
+    }
+  });
+
+  shortcutInput.addEventListener('blur', () => {
+    if (!pendingShortcut) loadSettings();
+  });
+
+  // --- First launch ---
+  (async () => {
+    const hasKeys = await window.electronAPI.hasApiKeys();
+    if (!hasKeys) {
+      document.querySelectorAll('.tabs button').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
+      document.querySelector('[data-tab="settings-tab"]').classList.add('active');
+      document.getElementById('settings-tab').classList.add('active');
+    }
+    await loadSettings();
+  })();
+</script>
+</body>
+</html>

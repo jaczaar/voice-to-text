@@ -1,0 +1,36 @@
+{
+  "name": "voice-to-text",
+  "version": "1.0.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --mac",
+    "postbuild": "cp -r dist/mac-arm64/Voice\\ to\\ Text.app ~/apps/ && echo 'Installed to ~/apps/Voice to Text.app'"
+  },
+  "build": {
+    "appId": "com.jackzaar.voice-to-text",
+    "productName": "Voice to Text",
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": "dir",
+      "icon": null
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "src/**/*",
+      "node_modules/**/*"
+    ],
+    "extraResources": []
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "dotenv": "^16.4.7",
+    "openai": "^4.77.0"
+  }
+}
