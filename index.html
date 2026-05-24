@@ -18,6 +18,7 @@
   body.state-recording { background: #1a0808; }
   body.state-processing { background: #1a1208; }
   body.state-done { background: #081a0c; }
+  body.state-error { background: #1f0a0a; }
 
   /* Tabs */
   .tabs {
@@ -81,6 +82,7 @@
   body.state-recording #state-banner { color: #e53935; background: rgba(229,57,53,0.08); }
   body.state-processing #state-banner { color: #ff9800; background: rgba(255,152,0,0.08); }
   body.state-done #state-banner { color: #4caf50; background: rgba(76,175,80,0.08); }
+  body.state-error #state-banner { color: #e53935; background: rgba(229,57,53,0.12); }
 
   /* Waveform bars animation */
   .waveform { display: none; gap: 3px; align-items: center; justify-content: center; height: 32px; }
@@ -97,14 +99,21 @@
   @keyframes wave { from { transform: scaleY(0.4); } to { transform: scaleY(1); } }
 
   #last-result {
-    width: 100%; max-width: 360px; min-height: 60px; max-height: 120px;
+    width: 100%; max-width: 360px; min-height: 60px; max-height: 160px;
     background: #111; border: 1px solid #222; border-radius: 10px;
     padding: 12px 16px; font-size: 0.95rem; line-height: 1.5;
-    overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    overflow-y: auto; word-break: break-word;
     user-select: text;
   }
   #last-result:empty::before { content: '⌘⇧Space to record'; color: #444; }
-  #last-result .raw { color: #555; font-size: 0.8rem; display: block; margin-top: 6px; border-top: 1px solid #1a1a1a; padding-top: 6px; }
+  #last-result p { margin: 0 0 8px; white-space: pre-wrap; }
+  #last-result p:last-child { margin-bottom: 0; }
+  #last-result ul, #last-result ol { margin: 0 0 8px; padding-left: 22px; }
+  #last-result li { margin: 2px 0; }
+  #last-result strong { color: #fff; }
+  #last-result em { color: #ddd; font-style: italic; }
+  #last-result blockquote { margin: 4px 0; padding-left: 10px; border-left: 2px solid #333; color: #bbb; }
+  #last-result .raw { color: #555; font-size: 0.8rem; display: block; margin-top: 6px; border-top: 1px solid #1a1a1a; padding-top: 6px; white-space: pre-wrap; }
 
   /* History tab */
   #history-tab { padding: 0; }
@@ -268,6 +277,10 @@
       btn.classList.add('done');
       banner.textContent = 'Done';
       setTimeout(() => setState('ready'), 2500);
+    } else if (state === 'error') {
+      document.body.classList.add('state-error');
+      btn.classList.add('error');
+      banner.textContent = 'Error';
     } else {
       banner.textContent = 'Ready';
     }
@@ -287,6 +300,7 @@
       statusEl.textContent = 'Listening…';
       statusEl.className = '';
     } catch (err) {
+      setState('error');
       statusEl.textContent = 'Mic access denied';
       statusEl.className = 'error';
     }
@@ -339,7 +353,8 @@
       }
 
       lastRevised = finalText;
-      resultBox.innerHTML = esc(finalText);
+      const finalHtml = mdToHtml(finalText);
+      resultBox.innerHTML = finalHtml;
       if (rawText.trim() !== finalText.trim()) {
         resultBox.innerHTML += `<span class="raw">Raw: ${esc(rawText)}</span>`;
       }
@@ -349,11 +364,11 @@
 
       setState('done');
 
-      await window.electronAPI.pasteText(finalText);
+      await window.electronAPI.pasteText(finalText, finalHtml);
       statusEl.textContent = 'Copied — ⌘V to paste';
       statusEl.className = 'copied';
     } catch (err) {
-      setState('ready');
+      setState('error');
       statusEl.textContent = `Error: ${err.message || err}`;
       statusEl.className = 'error';
     }
@@ -365,13 +380,65 @@
     return d.innerHTML;
   }
 
+  // Minimal markdown → HTML for the subset the LLM produces:
+  // bullets (- / *), numbered lists, **bold**, *italic*, > blockquote, paragraphs.
+  function mdToHtml(md) {
+    const inline = (s) => esc(s)
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+    const lines = md.replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let list = null; // 'ul' | 'ol' | null
+    let para = [];
+    let quote = [];
+
+    const flushPara = () => {
+      if (para.length) { out.push(`<p>${para.join('\n')}</p>`); para = []; }
+    };
+    const flushList = () => {
+      if (list) { out.push(`</${list}>`); list = null; }
+    };
+    const flushQuote = () => {
+      if (quote.length) { out.push(`<blockquote>${quote.join('<br>')}</blockquote>`); quote = []; }
+    };
+    const flushAll = () => { flushPara(); flushList(); flushQuote(); };
+
+    for (const raw of lines) {
+      const line = raw;
+      const ul = line.match(/^\s*[-*]\s+(.*)$/);
+      const ol = line.match(/^\s*(\d+)\.\s+(.*)$/);
+      const bq = line.match(/^\s*>\s?(.*)$/);
+
+      if (ul) {
+        flushPara(); flushQuote();
+        if (list !== 'ul') { flushList(); out.push('<ul>'); list = 'ul'; }
+        out.push(`<li>${inline(ul[1])}</li>`);
+      } else if (ol) {
+        flushPara(); flushQuote();
+        if (list !== 'ol') { flushList(); out.push('<ol>'); list = 'ol'; }
+        out.push(`<li>${inline(ol[2])}</li>`);
+      } else if (bq) {
+        flushPara(); flushList();
+        quote.push(inline(bq[1]));
+      } else if (line.trim() === '') {
+        flushAll();
+      } else {
+        flushList(); flushQuote();
+        para.push(inline(line));
+      }
+    }
+    flushAll();
+    return out.join('');
+  }
+
   // --- Button handlers ---
   btn.addEventListener('click', () => recording ? stopRecording() : startRecording());
 
   copyBtn.addEventListener('click', async () => {
     const text = lastRevised || resultBox.textContent.trim();
     if (!text) return;
-    await navigator.clipboard.writeText(text);
+    await window.electronAPI.pasteText(text, mdToHtml(text));
     statusEl.textContent = 'Copied!';
     statusEl.className = 'copied';
     setTimeout(() => { statusEl.textContent = '⌘⇧Space or tap to record'; statusEl.className = ''; }, 1200);

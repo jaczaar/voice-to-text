@@ -106,6 +106,7 @@ ipcMain.handle('set-tray-state', (_event, state) => {
   if (state === 'recording') tray?.setTitle('🔴');
   else if (state === 'processing') tray?.setTitle('⏳');
   else if (state === 'done') tray?.setTitle('✅');
+  else if (state === 'error') tray?.setTitle('❗');
   else tray?.setTitle('🎙');
 });
 
@@ -158,14 +159,14 @@ ipcMain.handle('revise-text', async (_event, rawText) => {
 - NEVER add, remove, or change the meaning of any sentence
 - If the user said something then corrected themselves, keep ONLY the correction
 
-Formatting rules:
-- If the user lists multiple items (e.g. "first… second… third…" or "I need X, Y, and Z"), format them as a bullet list using "- " prefixes
-- If the user quotes someone (e.g. "he said…", "she was like…", "they told me…"), wrap the quoted speech in quotation marks
-- If the user dictates multiple distinct points or paragraphs, separate them with line breaks
-- Use numbered lists when the user implies an order or sequence (e.g. "step one… step two…")
-- Bold key terms when the user emphasizes a word (e.g. "the IMPORTANT thing is…") using **word**
-- Keep single continuous thoughts as plain flowing text — do not over-format simple sentences
-- Return ONLY the cleaned and formatted text, nothing else`,
+Formatting rules (the output is rendered as Markdown — use it):
+- ALWAYS convert enumerations of 3+ items into a bullet list with "- " prefixes, even if the user said them as one sentence. Example: "I need eggs milk and bread for the store" → bullet list of three items. "Groceries: apples bananas oranges" → bullet list. Be aggressive about this — a list is almost always more readable than a comma-separated sentence.
+- Use a numbered list (1. / 2. / 3.) when the user implies order or steps ("first… then… finally…", "step one… step two…")
+- When the user quotes someone ("he said…", "she was like…", "they told me…"), wrap the quoted speech in straight double quotes. For longer quoted passages, use a "> " blockquote line.
+- Separate distinct points or paragraphs with a blank line.
+- Bold emphasized words using **word** (when the user verbally stresses something: "the IMPORTANT thing is…").
+- For single continuous thoughts or short sentences, leave them as plain flowing text — don't over-format.
+- Return ONLY the cleaned and formatted text, nothing else. No preamble, no commentary.`,
     messages: [{ role: 'user', content: rawText }],
   });
 
@@ -173,8 +174,12 @@ Formatting rules:
 });
 
 // --- Clipboard ---
-ipcMain.handle('paste-text', async (_event, text) => {
-  clipboard.writeText(text);
+ipcMain.handle('paste-text', async (_event, text, html) => {
+  if (html && html.trim()) {
+    clipboard.write({ text, html });
+  } else {
+    clipboard.writeText(text);
+  }
 });
 
 // --- History ---

@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onOpenSettings: (callback) => ipcRenderer.on('open-settings', callback),
   transcribeAudio: (buffer) => ipcRenderer.invoke('transcribe-audio', buffer),
   reviseText: (text) => ipcRenderer.invoke('revise-text', text),
-  pasteText: (text) => ipcRenderer.invoke('paste-text', text),
+  pasteText: (text, html) => ipcRenderer.invoke('paste-text', text, html),
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
   hasApiKeys: () => ipcRenderer.invoke('has-api-keys'),
