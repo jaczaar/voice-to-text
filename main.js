@@ -133,7 +133,7 @@ ipcMain.handle('transcribe-audio', async (_event, audioBuffer) => {
 
   const file = new File([Buffer.from(audioBuffer)], 'recording.webm', { type: 'audio/webm' });
   const transcription = await client.audio.transcriptions.create({
-    model: 'whisper-1',
+    model: 'gpt-4o-mini-transcribe',
     file,
     response_format: 'text',
   });
@@ -147,8 +147,9 @@ ipcMain.handle('revise-text', async (_event, rawText) => {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const message = await client.messages.create({
-    model: 'claude-sonnet-4-20250514',
+    model: 'claude-haiku-4-5',
     max_tokens: 1024,
+    temperature: 0,
     system: `You are a verbatim text cleaner for voice transcriptions. Your ONLY job is surface-level cleanup:
 - Fix spelling, grammar, and punctuation
 - Remove filler words (um, uh, like, you know, so, actually)

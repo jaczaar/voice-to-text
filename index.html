@@ -249,7 +249,13 @@
   let audioChunks = [];
   let recording = false;
   let lastRevised = '';
+  let cachedConfig = null;
   const banner = document.getElementById('state-banner');
+
+  async function getCachedConfig() {
+    if (!cachedConfig) cachedConfig = await window.electronAPI.getConfig();
+    return cachedConfig;
+  }
 
   function setState(state) {
     document.body.className = '';
@@ -330,7 +336,7 @@
         return;
       }
 
-      const config = await window.electronAPI.getConfig();
+      const config = await getCachedConfig();
       let finalText = rawText;
 
       if (config.autoRevise !== false) {
@@ -464,6 +470,7 @@
       autoRevise: document.getElementById('auto-revise').checked,
     };
     await window.electronAPI.saveConfig(config);
+    cachedConfig = config;
     statusEl.textContent = 'Settings saved';
     statusEl.className = 'copied';
     // Switch to record tab
