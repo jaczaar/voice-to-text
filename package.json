@@ -5,7 +5,7 @@
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --mac",
-    "postbuild": "cp -r dist/mac-arm64/Voice\\ to\\ Text.app ~/apps/ && echo 'Installed to ~/apps/Voice to Text.app'"
+    "postbuild": "mkdir -p ~/apps && rm -rf ~/apps/Voice\\ to\\ Text.app && cp -R dist/mac-arm64/Voice\\ to\\ Text.app ~/apps/ && echo 'Installed to ~/apps/Voice to Text.app'"
   },
   "build": {
     "appId": "com.jackzaar.voice-to-text",

@@ -4,166 +4,279 @@
 <meta charset="UTF-8">
 <title>Voice to Text</title>
 <style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #0a0a0a; color: #e0e0e0;
-    height: 100vh; display: flex; flex-direction: column;
-    overflow: hidden; user-select: none;
-    border-radius: 12px;
-    transition: background 0.4s ease;
+  /* ── macOS system materials & colors (adapts to appearance) ───────────── */
+  :root {
+    color-scheme: dark light;
+
+    /* Scrim painted over the native window vibrancy — kept light so the
+       desktop blur reads through, like Control Center. */
+    --scrim: rgba(30,30,32,0.34);
+
+    --tile:        rgba(255,255,255,0.055);
+    --tile-hover:  rgba(255,255,255,0.10);
+    --tile-active: rgba(255,255,255,0.14);
+
+    /* Recessed segmented-control track + raised selected segment */
+    --seg-track: rgba(255,255,255,0.045);
+    --seg-thumb: rgba(118,118,128,0.44);
+
+    --line:      rgba(255,255,255,0.10);
+    --line-soft: rgba(255,255,255,0.055);
+
+    /* Apple system label colors (dark) */
+    --label:   rgba(255,255,255,0.92);
+    --label-2: rgba(235,235,245,0.58);
+    --label-3: rgba(235,235,245,0.28);
+
+    --accent: #0a84ff;
+    --accent-press: #409cff;
+    --red:    #ff453a;
+    --amber:  #ff9f0a;
+    --green:  #30d158;
+
+    --shadow-tile: 0 0 0 0.5px rgba(0,0,0,0.10), 0 1px 2px rgba(0,0,0,0.18);
+    --hi: inset 0 0.5px 0 rgba(255,255,255,0.14);
   }
 
-  /* State-based body backgrounds */
-  body.state-recording { background: #1a0808; }
-  body.state-processing { background: #1a1208; }
-  body.state-done { background: #081a0c; }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --scrim: rgba(246,246,248,0.50);
+      --tile:        rgba(255,255,255,0.50);
+      --tile-hover:  rgba(255,255,255,0.78);
+      --tile-active: rgba(255,255,255,0.92);
+      --seg-track: rgba(0,0,0,0.05);
+      --seg-thumb: rgba(255,255,255,0.92);
+      --line:      rgba(0,0,0,0.10);
+      --line-soft: rgba(0,0,0,0.06);
+      --label:   rgba(0,0,0,0.85);
+      --label-2: rgba(60,60,67,0.60);
+      --label-3: rgba(60,60,67,0.30);
+      --accent: #007aff;
+      --accent-press: #0a6cff;
+      --hi: inset 0 0.5px 0 rgba(255,255,255,0.70);
+    }
+  }
 
-  /* Tabs */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+
+  body {
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    letter-spacing: -0.01em;
+    color: var(--label);
+    display: flex; flex-direction: column;
+    overflow: hidden; user-select: none;
+    border-radius: 13px;
+    position: relative;
+    -webkit-font-smoothing: antialiased;
+    background: var(--scrim);
+    animation: appear 0.28s ease both;
+  }
+  @keyframes appear { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+
+  /* Faint state-tinted wash near the top — never an opaque fill */
+  body::after {
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(130% 64% at 50% -16%, var(--glow, transparent), transparent 70%);
+    opacity: 0; transition: opacity 0.55s ease;
+  }
+  body.state-recording  { --glow: rgba(255,69,58,0.20); }
+  body.state-processing { --glow: rgba(255,159,10,0.18); }
+  body.state-done       { --glow: rgba(48,209,88,0.18); }
+  body.state-error      { --glow: rgba(255,69,58,0.22); }
+  body.state-recording::after,
+  body.state-processing::after,
+  body.state-done::after,
+  body.state-error::after { opacity: 1; }
+
+  /* ── Segmented control (tabs) ─────────────────────────────────────────── */
   .tabs {
-    display: flex; border-bottom: 1px solid #222; padding: 0 12px;
     -webkit-app-region: drag;
+    position: relative; z-index: 1;
+    display: flex; gap: 0;
+    margin: 11px 13px 7px; padding: 2px;
+    background: var(--seg-track);
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 0.5px var(--line-soft);
   }
   .tabs button {
     -webkit-app-region: no-drag;
-    background: none; border: none; color: #666; padding: 12px 16px;
-    font-size: 0.85rem; cursor: pointer; border-bottom: 2px solid transparent;
-    transition: color 0.15s, border-color 0.15s;
+    flex: 1; background: none; border: none; color: var(--label-2);
+    padding: 5px 0; font-size: 12px; font-weight: 500; letter-spacing: -0.01em;
+    border-radius: 7px; cursor: default;
+    transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
   }
-  .tabs button:hover { color: #aaa; }
-  .tabs button.active { color: #e0e0e0; border-bottom-color: #e53935; }
-
-  /* Tab content */
-  .tab-content { display: none; flex: 1; flex-direction: column; overflow: hidden; }
-  .tab-content.active { display: flex; }
-
-  /* Record tab */
-  #record-tab {
-    align-items: center; justify-content: center; gap: 20px; padding: 20px;
+  .tabs button:hover:not(.active) { color: var(--label); }
+  .tabs button.active {
+    color: var(--label);
+    background: var(--seg-thumb);
+    box-shadow: var(--shadow-tile), var(--hi);
   }
 
-  #status { font-size: 0.85rem; color: #666; min-height: 1.4em; transition: color 0.2s; }
-  #status.copied { color: #4caf50; }
-  #status.error { color: #e53935; }
-  #status.processing { color: #ff9800; }
+  /* ── Tab content ──────────────────────────────────────────────────────── */
+  .tab-content { position: relative; z-index: 1; display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  .tab-content.active { display: flex; animation: rise 0.3s cubic-bezier(0.22,0.7,0.2,1) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 
-  #record-btn {
-    width: 72px; height: 72px; border-radius: 50%; border: 3px solid #333;
-    background: #1a1a1a; cursor: pointer;
-    transition: border-color 0.2s, transform 0.1s;
-    display: flex; align-items: center; justify-content: center;
-  }
-  #record-btn:hover { border-color: #555; transform: scale(1.04); }
-  #record-btn .dot {
-    width: 28px; height: 28px; background: #e53935; border-radius: 50%;
-    transition: border-radius 0.2s, width 0.2s, height 0.2s;
-  }
-  #record-btn.recording { border-color: #e53935; animation: pulse 1.5s ease-in-out infinite; }
-  #record-btn.recording .dot { width: 20px; height: 20px; border-radius: 4px; }
-  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(229,57,53,0.3); } 50% { box-shadow: 0 0 0 12px rgba(229,57,53,0); } }
+  /* ── Record tab ───────────────────────────────────────────────────────── */
+  #record-tab { align-items: center; justify-content: center; gap: 16px; padding: 18px 20px 22px; }
 
-  /* Processing spinner on button */
-  #record-btn.processing { border-color: #ff9800; animation: spin-border 1.2s linear infinite; pointer-events: none; }
-  #record-btn.processing .dot { width: 20px; height: 20px; border-radius: 50%; background: #ff9800; animation: throb 0.8s ease-in-out infinite alternate; }
-  @keyframes spin-border { 0% { box-shadow: 0 0 0 0 rgba(255,152,0,0.4); } 50% { box-shadow: 0 0 0 10px rgba(255,152,0,0); } 100% { box-shadow: 0 0 0 0 rgba(255,152,0,0.4); } }
-  @keyframes throb { from { opacity: 0.5; } to { opacity: 1; } }
-
-  /* Done state */
-  #record-btn.done { border-color: #4caf50; }
-  #record-btn.done .dot { background: #4caf50; }
-
-  /* State banner */
   #state-banner {
-    text-align: center; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em;
-    text-transform: uppercase; padding: 6px; color: #666;
-    transition: color 0.3s, background 0.3s;
+    font-size: 11px; font-weight: 590; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--label-3); padding: 3px 11px; border-radius: 999px;
+    background: var(--tile);
+    box-shadow: inset 0 0 0 0.5px var(--line-soft);
+    transition: color 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
   }
-  body.state-recording #state-banner { color: #e53935; background: rgba(229,57,53,0.08); }
-  body.state-processing #state-banner { color: #ff9800; background: rgba(255,152,0,0.08); }
-  body.state-done #state-banner { color: #4caf50; background: rgba(76,175,80,0.08); }
+  body.state-recording  #state-banner { color: var(--red);   background: rgba(255,69,58,0.12);  box-shadow: inset 0 0 0 0.5px rgba(255,69,58,0.30); }
+  body.state-processing #state-banner { color: var(--amber); background: rgba(255,159,10,0.12); box-shadow: inset 0 0 0 0.5px rgba(255,159,10,0.30); }
+  body.state-done       #state-banner { color: var(--green); background: rgba(48,209,88,0.12);  box-shadow: inset 0 0 0 0.5px rgba(48,209,88,0.30); }
+  body.state-error      #state-banner { color: var(--red);   background: rgba(255,69,58,0.14);  box-shadow: inset 0 0 0 0.5px rgba(255,69,58,0.36); }
 
-  /* Waveform bars animation */
-  .waveform { display: none; gap: 3px; align-items: center; justify-content: center; height: 32px; }
+  /* Result tile */
+  #last-result {
+    width: 100%; min-height: 62px; max-height: 128px;
+    background: var(--tile);
+    box-shadow: var(--shadow-tile), var(--hi);
+    border-radius: 13px; padding: 13px 15px;
+    font-size: 13.5px; line-height: 1.5; color: var(--label);
+    overflow-y: auto; white-space: pre-wrap; word-break: break-word; user-select: text;
+  }
+  #last-result:empty::before { content: '⌘⇧Space to dictate'; color: var(--label-3); }
+  #last-result .raw { color: var(--label-3); font-size: 11.5px; display: block; margin-top: 8px; border-top: 0.5px solid var(--line); padding-top: 8px; }
+
+  /* Record button — Control-Center style circular tile */
+  #record-btn {
+    width: 72px; height: 72px; border-radius: 50%; border: none;
+    color: var(--label);
+    background: var(--tile);
+    box-shadow: var(--shadow-tile), var(--hi);
+    cursor: default; display: flex; align-items: center; justify-content: center;
+    transition: transform 0.12s ease, background 0.2s ease, box-shadow 0.2s ease;
+  }
+  #record-btn:hover { background: var(--tile-hover); }
+  #record-btn:active { transform: scale(0.96); }
+
+  #record-btn .mic { display: block; width: 30px; height: 30px; color: var(--label); }
+  #record-btn .dot {
+    display: none;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--red); box-shadow: 0 0 14px rgba(255,69,58,0.55);
+    transition: width 0.22s ease, height 0.22s ease, border-radius 0.22s ease, background 0.22s ease;
+  }
+  /* Swap glyph ↔ indicator by state */
+  #record-btn.recording .mic,
+  #record-btn.processing .mic,
+  #record-btn.done .mic,
+  #record-btn.error .mic { display: none; }
+  #record-btn.recording .dot,
+  #record-btn.processing .dot,
+  #record-btn.done .dot,
+  #record-btn.error .dot { display: block; }
+
+  #record-btn.recording { color: var(--red); animation: ring 1.7s ease-in-out infinite; }
+  #record-btn.recording .dot { width: 22px; height: 22px; border-radius: 6px; }
+  @keyframes ring {
+    0%,100% { box-shadow: var(--shadow-tile), var(--hi), 0 0 0 0 rgba(255,69,58,0.32); }
+    50%     { box-shadow: var(--shadow-tile), var(--hi), 0 0 0 13px rgba(255,69,58,0); }
+  }
+  #record-btn.processing { pointer-events: none; animation: ringAmber 1.2s ease-in-out infinite; }
+  #record-btn.processing .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 14px rgba(255,159,10,0.55); animation: throb 0.85s ease-in-out infinite alternate; }
+  @keyframes ringAmber {
+    0%,100% { box-shadow: var(--shadow-tile), var(--hi), 0 0 0 0 rgba(255,159,10,0.36); }
+    50%     { box-shadow: var(--shadow-tile), var(--hi), 0 0 0 12px rgba(255,159,10,0); }
+  }
+  @keyframes throb { from { opacity: 0.55; } to { opacity: 1; } }
+  #record-btn.done .dot  { background: var(--green); box-shadow: 0 0 14px rgba(48,209,88,0.55); }
+  #record-btn.error .dot { background: var(--red);   box-shadow: 0 0 14px rgba(255,69,58,0.55); }
+
+  /* Waveform */
+  .waveform { display: none; gap: 3px; align-items: center; justify-content: center; height: 28px; }
   body.state-recording .waveform { display: flex; }
   .waveform .bar {
-    width: 3px; background: #e53935; border-radius: 2px;
+    width: 3px; background: var(--red); border-radius: 2px;
+    box-shadow: 0 0 6px rgba(255,69,58,0.45);
     animation: wave 0.6s ease-in-out infinite alternate;
   }
-  .waveform .bar:nth-child(1) { height: 8px; animation-delay: 0s; }
+  .waveform .bar:nth-child(1) { height: 8px;  animation-delay: 0s; }
   .waveform .bar:nth-child(2) { height: 16px; animation-delay: 0.1s; }
   .waveform .bar:nth-child(3) { height: 24px; animation-delay: 0.2s; }
   .waveform .bar:nth-child(4) { height: 16px; animation-delay: 0.3s; }
-  .waveform .bar:nth-child(5) { height: 8px; animation-delay: 0.4s; }
+  .waveform .bar:nth-child(5) { height: 8px;  animation-delay: 0.4s; }
   @keyframes wave { from { transform: scaleY(0.4); } to { transform: scaleY(1); } }
 
-  #last-result {
-    width: 100%; max-width: 360px; min-height: 60px; max-height: 120px;
-    background: #111; border: 1px solid #222; border-radius: 10px;
-    padding: 12px 16px; font-size: 0.95rem; line-height: 1.5;
-    overflow-y: auto; white-space: pre-wrap; word-break: break-word;
-    user-select: text;
-  }
-  #last-result:empty::before { content: '⌘⇧Space to record'; color: #444; }
-  #last-result .raw { color: #555; font-size: 0.8rem; display: block; margin-top: 6px; border-top: 1px solid #1a1a1a; padding-top: 6px; }
+  /* Status line */
+  #status { font-size: 12px; color: var(--label-3); min-height: 1.3em; transition: color 0.2s; }
+  #status.copied { color: var(--green); }
+  #status.error { color: var(--red); }
+  #status.processing { color: var(--amber); }
 
-  /* History tab */
+  /* ── History tab ──────────────────────────────────────────────────────── */
   #history-tab { padding: 0; }
-  .history-list {
-    flex: 1; overflow-y: auto; padding: 8px 0;
-  }
+  .history-list { flex: 1; overflow-y: auto; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
   .history-item {
-    padding: 10px 16px; border-bottom: 1px solid #151515;
-    cursor: pointer; transition: background 0.1s;
+    padding: 10px 13px; border-radius: 11px; cursor: default;
+    background: var(--tile);
+    box-shadow: inset 0 0 0 0.5px var(--line-soft);
+    transition: background 0.15s ease;
   }
-  .history-item:hover { background: #151515; }
+  .history-item:hover { background: var(--tile-hover); }
   .history-item .text {
-    font-size: 0.9rem; line-height: 1.4; color: #ccc;
+    font-size: 13px; line-height: 1.45; color: var(--label);
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
     overflow: hidden; user-select: text;
   }
   .history-item .meta {
-    font-size: 0.75rem; color: #555; margin-top: 4px;
+    font-size: 11px; color: var(--label-3); margin-top: 5px;
     display: flex; justify-content: space-between; align-items: center;
   }
-  .history-item .copy-hint { opacity: 0; color: #666; transition: opacity 0.15s; }
+  .history-item .copy-hint { opacity: 0; color: var(--label-2); transition: opacity 0.15s; }
   .history-item:hover .copy-hint { opacity: 1; }
-  .history-empty {
-    flex: 1; display: flex; align-items: center; justify-content: center;
-    color: #444; font-size: 0.85rem;
-  }
-  .history-footer {
-    padding: 8px 12px; border-top: 1px solid #222; display: flex; justify-content: flex-end;
-  }
+  .history-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--label-3); font-size: 12.5px; }
+  .history-footer { padding: 9px 13px; border-top: 0.5px solid var(--line-soft); display: flex; justify-content: flex-end; }
 
-  /* Settings tab */
-  #settings-tab { padding: 20px; gap: 12px; overflow-y: auto; }
-  #settings-tab label { display: block; color: #888; font-size: 0.75rem; margin-bottom: 4px; }
+  /* ── Settings tab ─────────────────────────────────────────────────────── */
+  #settings-tab { padding: 16px 16px 18px; overflow-y: auto; }
+  #settings-tab label { display: block; color: var(--label-2); font-size: 11.5px; font-weight: 500; margin-bottom: 6px; }
   #settings-tab input[type="password"],
   #settings-tab input[type="text"] {
-    width: 100%; background: #111; border: 1px solid #222;
-    border-radius: 8px; padding: 8px 12px; color: #e0e0e0;
-    font-size: 0.85rem; font-family: monospace;
+    width: 100%; background: var(--tile);
+    box-shadow: inset 0 0 0 0.5px var(--line);
+    border: none; border-radius: 9px; padding: 8px 11px; color: var(--label);
+    font-size: 12.5px; font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+    transition: box-shadow 0.15s ease, background 0.15s ease;
   }
-  #settings-tab input:focus { outline: none; border-color: #444; }
-  .field { margin-bottom: 12px; }
+  #settings-tab input::placeholder { color: var(--label-3); }
+  #settings-tab input:focus { outline: none; background: var(--tile-hover); box-shadow: inset 0 0 0 0.5px var(--line), 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 0 1px var(--accent); }
+  .field { margin-bottom: 13px; }
 
-  .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-  .checkbox-row input[type="checkbox"] { width: auto; accent-color: #e53935; }
-  .checkbox-row label { margin: 0; font-size: 0.85rem; color: #ccc; }
+  .checkbox-row { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; }
+  .checkbox-row input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+  .checkbox-row label { margin: 0; font-size: 12.5px; color: var(--label); }
 
-  /* Shared button style */
+  /* ── Buttons ──────────────────────────────────────────────────────────── */
   .btn {
-    background: #1a1a1a; color: #ccc; border: 1px solid #333;
-    border-radius: 8px; padding: 6px 14px; font-size: 0.8rem;
-    cursor: pointer; transition: background 0.15s, border-color 0.15s;
+    background: var(--tile); color: var(--label); border: none;
+    box-shadow: var(--shadow-tile), var(--hi);
+    border-radius: 8px; padding: 5px 15px; font-size: 12.5px; font-weight: 500;
+    letter-spacing: -0.01em; cursor: default;
+    transition: background 0.15s ease, transform 0.1s ease;
   }
-  .btn:hover { background: #252525; border-color: #555; }
-  .btn.primary { background: #1a3a5c; border-color: #2a5a8c; color: #8cb4e0; }
-  .btn.primary:hover { background: #224a6c; }
-  .btn.danger { color: #e53935; }
-  .btn.danger:hover { background: #1a1111; border-color: #e53935; }
+  .btn:hover { background: var(--tile-hover); }
+  .btn:active { transform: scale(0.97); }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.20), inset 0 0.5px 0 rgba(255,255,255,0.25); }
+  .btn.primary:hover { background: var(--accent-press); }
+  .btn.danger { color: var(--red); }
+  .btn.danger:hover { background: rgba(255,69,58,0.12); }
 
-  .btn-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .btn-row { display: flex; gap: 8px; justify-content: flex-end; }
+  #record-tab .btn-row { justify-content: center; }
+
+  /* Scrollbars */
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(140,140,140,0.4); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(140,140,140,0.6); background-clip: padding-box; }
 </style>
 </head>
 <body>
@@ -181,7 +294,14 @@
     <div class="waveform">
       <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
     </div>
-    <button id="record-btn"><div class="dot"></div></button>
+    <button id="record-btn">
+      <svg class="mic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor"/>
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <line x1="12" y1="17.5" x2="12" y2="21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div class="dot"></div>
+    </button>
     <div id="status">⌘⇧Space or tap to record</div>
     <div class="btn-row">
       <button class="btn" id="copy-btn">Copy</button>
@@ -210,7 +330,7 @@
     <div class="field">
       <label for="shortcut-input">Global Shortcut</label>
       <input type="text" id="shortcut-input" readonly placeholder="Click and press keys…">
-      <div id="shortcut-hint" style="font-size:0.7rem; color:#555; margin-top:4px;">Click the field, then press your desired key combo</div>
+      <div id="shortcut-hint" style="font-size:0.7rem; color:var(--label-3); margin-top:4px;">Click the field, then press your desired key combo</div>
     </div>
     <div class="checkbox-row">
       <input type="checkbox" id="auto-revise" checked>
@@ -219,7 +339,7 @@
     <div class="btn-row">
       <button class="btn primary" id="settings-save">Save</button>
     </div>
-    <div class="btn-row" style="margin-top: 24px; border-top: 1px solid #222; padding-top: 16px;">
+    <div class="btn-row" style="margin-top: 22px; border-top: 0.5px solid var(--line-soft); padding-top: 16px;">
       <button class="btn danger" id="quit-btn">Quit App</button>
     </div>
   </div>
@@ -274,6 +394,10 @@
       btn.classList.add('done');
       banner.textContent = 'Done';
       setTimeout(() => setState('ready'), 2500);
+    } else if (state === 'error') {
+      document.body.classList.add('state-error');
+      btn.classList.add('error');
+      banner.textContent = 'Error';
     } else {
       banner.textContent = 'Ready';
     }
@@ -293,6 +417,7 @@
       statusEl.textContent = 'Listening…';
       statusEl.className = '';
     } catch (err) {
+      setState('error');
       statusEl.textContent = 'Mic access denied';
       statusEl.className = 'error';
     }
@@ -359,7 +484,7 @@
       statusEl.textContent = 'Copied — ⌘V to paste';
       statusEl.className = 'copied';
     } catch (err) {
-      setState('ready');
+      setState('error');
       statusEl.textContent = `Error: ${err.message || err}`;
       statusEl.className = 'error';
     }
@@ -458,11 +583,11 @@
       const success = await window.electronAPI.updateShortcut(pendingShortcut);
       if (!success) {
         shortcutHint.textContent = 'Invalid shortcut — try another combo';
-        shortcutHint.style.color = '#e53935';
+        shortcutHint.style.color = '#ff453a';
         return;
       }
       pendingShortcut = null;
-      shortcutHint.style.color = '#555';
+      shortcutHint.style.color = 'var(--label-3)';
     }
     const config = {
       OPENAI_API_KEY: document.getElementById('openai-key').value.trim(),

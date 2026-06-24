@@ -1,13 +1,13 @@
 # Voice to Text
 
-A lightweight macOS menu bar app that turns your voice into clean, polished text — powered by OpenAI Whisper and Claude.
+A lightweight macOS menu bar app that turns your voice into clean, polished text — powered by OpenAI transcription and Claude.
 
 Press a shortcut, speak, press again. Your words get transcribed, cleaned up by an LLM (grammar fixed, filler words removed), and copied to your clipboard. Just `Cmd+V` wherever you need it.
 
 ## How it works
 
 ```
-  Shortcut        Whisper          Claude          Clipboard
+  Shortcut         OpenAI           Claude          Clipboard
  (toggle) ──> Record Audio ──> Transcribe ──> Revise Text ──> Cmd+V
 ```
 
@@ -25,11 +25,11 @@ Press a shortcut, speak, press again. Your words get transcribed, cleaned up by 
 
 ## Screenshots
 
-The app lives in your menu bar and changes appearance based on state:
+The app lives in your menu bar. The popover uses native macOS vibrancy, adapts to Light/Dark mode, and changes state as you dictate:
 
 | Ready | Recording | Processing | Done |
 |-------|-----------|------------|------|
-| Dark UI, red dot | Red tint, waveform animation | Amber tint, throbbing indicator | Green tint, checkmark |
+| Mic glyph, frosted panel | Red indicator + waveform | Amber pulse | Green indicator |
 
 Menu bar icon: 🎙 → 🔴 → ⏳ → ✅
 
@@ -39,13 +39,13 @@ Menu bar icon: 🎙 → 🔴 → ⏳ → ✅
 
 - macOS (Apple Silicon or Intel)
 - [Node.js](https://nodejs.org/) 18+
-- An [OpenAI API key](https://platform.openai.com/api-keys) (for Whisper)
+- An [OpenAI API key](https://platform.openai.com/api-keys) (for transcription)
 - An [Anthropic API key](https://console.anthropic.com/) (for Claude)
 
 ### Install & Run
 
 ```bash
-git clone https://github.com/jackzaar/voice-to-text.git
+git clone https://github.com/jaczaar/voice-to-text.git
 cd voice-to-text
 npm install
 npm start
@@ -59,7 +59,9 @@ On first launch, the Settings tab opens — paste your API keys and hit Save.
 npm run build
 ```
 
-This creates `Voice to Text.app` in `dist/mac-arm64/`. Drag it wherever you like.
+This creates `Voice to Text.app` in `dist/mac-arm64/` and installs a copy to `~/apps/`. Drag it wherever you like.
+
+> Note: the build is ad-hoc signed (no Apple Developer ID). On first open, right-click the app → **Open** to get past Gatekeeper.
 
 ## Features
 
@@ -83,8 +85,8 @@ API keys are stored in `~/Library/Application Support/voice-to-text/config.json`
 ## Tech Stack
 
 - **Electron** — desktop shell with global shortcuts
-- **OpenAI Whisper API** — speech-to-text (~$0.006/min)
-- **Claude Sonnet** — text revision
+- **OpenAI `gpt-4o-mini-transcribe`** — speech-to-text
+- **Claude Haiku 4.5** — text revision
 - **Web Audio API / MediaRecorder** — audio capture
 - No frameworks, no build tools, no bundler
 

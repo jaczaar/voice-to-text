@@ -26,7 +26,9 @@ function createPopover() {
     fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: '#00000000',
+    vibrancy: 'under-window',
+    visualEffectState: 'active',
     roundedCorners: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -106,6 +108,7 @@ ipcMain.handle('set-tray-state', (_event, state) => {
   if (state === 'recording') tray?.setTitle('🔴');
   else if (state === 'processing') tray?.setTitle('⏳');
   else if (state === 'done') tray?.setTitle('✅');
+  else if (state === 'error') tray?.setTitle('❗');
   else tray?.setTitle('🎙');
 });
 
