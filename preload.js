@@ -18,4 +18,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   quitApp: () => ipcRenderer.invoke('quit-app'),
   updateShortcut: (shortcut) => ipcRenderer.invoke('update-shortcut', shortcut),
   getShortcut: () => ipcRenderer.invoke('get-shortcut'),
+  getVersion: () => ipcRenderer.invoke('get-version'),
 });

@@ -235,6 +235,9 @@
   .history-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--label-3); font-size: 12.5px; }
   .history-footer { padding: 9px 13px; border-top: 0.5px solid var(--line-soft); display: flex; justify-content: flex-end; }
 
+  /* ── Version label ────────────────────────────────────────────────────── */
+  #app-version { position: fixed; bottom: 5px; right: 8px; font-size: 9px; color: var(--label-3); opacity: 0.5; pointer-events: none; user-select: none; z-index: 10; }
+
   /* ── Settings tab ─────────────────────────────────────────────────────── */
   #settings-tab { padding: 16px 16px 18px; overflow-y: auto; }
   #settings-tab label { display: block; color: var(--label-2); font-size: 11.5px; font-weight: 500; margin-bottom: 6px; }
@@ -286,6 +289,8 @@
     <button data-tab="history-tab">History</button>
     <button data-tab="settings-tab">Settings</button>
   </div>
+
+  <div id="app-version"></div>
 
   <!-- Record Tab -->
   <div id="record-tab" class="tab-content active">
@@ -663,6 +668,12 @@
   shortcutInput.addEventListener('blur', () => {
     if (!pendingShortcut) loadSettings();
   });
+
+  // --- Version label ---
+  (async () => {
+    const v = await window.electronAPI.getVersion();
+    document.getElementById('app-version').textContent = `v${v}`;
+  })();
 
   // --- First launch ---
   (async () => {
